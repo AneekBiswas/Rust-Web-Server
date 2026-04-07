@@ -4,7 +4,7 @@ const status = document.getElementById("status");
 
 button?.addEventListener("click", () => {
   const now = new Date().toLocaleTimeString();
-  status.textContent = `JavaScript is running. Clicked at ${now}.`;
+  status.textContent = `JavaScript Check. Clicked at ${now}.`;
 });
 
 presentationButton?.addEventListener("click", () => {
