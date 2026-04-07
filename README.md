@@ -4,7 +4,8 @@ A minimal HTTP server written in Rust using only the standard library.
 
 This project demonstrates:
 - Raw TCP server setup with `TcpListener`
-- A basic HTTP response over `TcpStream`
+- Manual HTTP request parsing from `TcpStream`
+- Route-based HTTP responses over `TcpStream`
 - Per-connection worker threads
 - Concurrency limiting (max simultaneous requests)
 - Shared state with `Arc<AtomicUsize>`
@@ -15,14 +16,25 @@ This project demonstrates:
 - Accepts incoming TCP connections
 - Handles each accepted connection in a separate thread
 - Limits concurrent handlers to `MAX_CONNECTIONS` (currently `4`)
-- Returns a plain-text HTTP response:
-  - `Active connections: <count>`
+- Reads the incoming HTTP request line
+- Serves embedded static files for:
+  - `/`
+  - `/style.css`
+  - `/script.js`
+- Returns:
+  - `200 OK` for supported `GET` routes
+  - `404 Not Found` for unknown paths
+  - `405 Method Not Allowed` for non-`GET` requests
 
 ## Project Structure
 
 ```text
 .
 ├── Cargo.toml
+├── static
+│   ├── index.html
+│   ├── script.js
+│   └── style.css
 └── src
     └── main.rs
 ```
@@ -52,16 +64,29 @@ Max concurrent connections allowed: 4
 In another terminal:
 
 ```bash
-curl http://127.0.0.1:8080
+curl http://127.0.0.1:8080/
 ```
 
-Example response:
+Example routes:
 
 ```text
-Active connections: 1
+GET /           -> HTML page
+GET /style.css  -> CSS file
+GET /script.js  -> JavaScript file
+GET /missing    -> 404 Not Found
 ```
 
-If multiple requests are made at the same time, the count can increase up to the configured limit.
+Example non-GET behavior:
+
+```bash
+curl -X POST http://127.0.0.1:8080/
+```
+
+```text
+Method Not Allowed
+```
+
+If multiple requests are made at the same time, active handler count can increase up to the configured limit.
 
 ## Core Concepts Explained
 
@@ -72,26 +97,48 @@ If multiple requests are made at the same time, the count can increase up to the
 `listener.incoming()` yields a stream of connection attempts (`Result<TcpStream, Error>`).  
 For each successful `TcpStream`, the server proceeds to concurrency control, then spawns a worker thread.
 
-## 2. Building an HTTP response manually
+## 2. Reading and routing the HTTP request
+
+The server reads raw bytes from the socket:
+
+```rust
+let bytes_read = stream.read(&mut buffer)?;
+```
+
+It then extracts the first request line and splits it into:
+- HTTP method
+- Request path
+
+Current routing behavior:
+- `GET /` returns the embedded HTML document
+- `GET /style.css` returns CSS
+- `GET /script.js` returns JavaScript
+- Any other `GET` path returns `404`
+- Any non-`GET` method returns `405`
+
+## 3. Building an HTTP response manually
 
 The server writes raw HTTP text:
 
 ```http
 HTTP/1.1 200 OK
-Content-Type: text/plain
+Content-Type: text/html; charset=utf-8
 Content-Length: ...
+Connection: close
 
-Active connections: ...
+...
 ```
 
 Important details:
 - `\r\n` separates headers/lines in HTTP/1.1
 - A blank line separates headers from the body
 - `Content-Length` should match body byte length
+- `Content-Type` is selected per route
+- `Connection: close` tells the client the socket will not be kept alive
 
 This is low-level HTTP handling without frameworks like `axum`, `actix-web`, or `warp`.
 
-## 3. Thread-per-connection model
+## 4. Thread-per-connection model
 
 Each accepted connection is handled with:
 
@@ -107,7 +154,7 @@ Tradeoffs:
 - Thread creation/scheduling overhead
 - Doesn’t scale as well as async/event-driven designs for very high load
 
-## 4. Concurrency limiting with a channel-as-semaphore
+## 5. Concurrency limiting with a channel-as-semaphore
 
 This line defines max concurrent handlers:
 
@@ -125,7 +172,7 @@ Pattern used:
 
 This behaves like a counting semaphore implemented with standard library primitives.
 
-## 5. Shared mutable state safely: `Arc<AtomicUsize>`
+## 6. Shared mutable state safely: `Arc<AtomicUsize>`
 
 `connection_count` tracks active handlers:
 
@@ -137,11 +184,11 @@ This behaves like a counting semaphore implemented with standard library primiti
 Operations used:
 - `fetch_add(1, Ordering::SeqCst)` when a worker starts
 - `fetch_sub(1, Ordering::SeqCst)` when it finishes
-- `load(Ordering::SeqCst)` to read current count for response body
+- `load(Ordering::SeqCst)` to log active connections and annotate the HTML response
 
 `Ordering::SeqCst` is the strictest memory ordering, easiest to reason about for correctness.
 
-## 6. Ownership and cloning in this program
+## 7. Ownership and cloning in this program
 
 - `TcpStream` is moved into worker thread closure (`move ||`)
 - `Arc::clone(&connection_count)` gives each thread shared access to the same counter
@@ -149,27 +196,28 @@ Operations used:
 
 This follows Rust ownership rules without unsafe code.
 
-## 7. Error handling style currently used
+## 8. Error handling style currently used
 
 Current code:
 - Uses `expect(...)` for listener bind failure (fail fast at startup)
-- Ignores some I/O results with `let _ = ...`
+- Handles request read/write/flush failures with `eprintln!`
 - Logs accept errors with `eprintln!`
-- Uses `unwrap()` for `peer_addr()`
+- Avoids panicking for missing request-line parts by using `unwrap_or("")`
 
 This is acceptable for a learning/demo server, but production code should propagate or handle these errors more explicitly.
 
 ## Behavior Notes
 
 - The server only listens on loopback (`127.0.0.1`), so it is local-only.
-- It responds with `200 OK` for any incoming request data (no path/method parsing yet).
+- Static assets are compiled into the binary with `include_str!`, so no runtime file reads are needed.
+- The root HTML response includes an HTML comment with the active connection count at render time.
 - Connection count represents active handler threads, not total historical requests.
 
 ## Possible Improvements
 
-1. Parse HTTP request line and route by path/method.
+1. Parse additional HTTP headers instead of only the request line.
 2. Add graceful shutdown support.
-3. Replace `unwrap()` with safer error handling.
+3. Serve binary assets and larger files without `include_str!`.
 4. Add structured logging.
 5. Add integration tests (e.g., spawn server and assert response).
 6. Add keep-alive handling and request timeouts.

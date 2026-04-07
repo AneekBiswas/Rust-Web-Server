@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
@@ -32,15 +32,66 @@ impl Drop for ConnectionGuard {
 
 fn handle_connection(mut stream: TcpStream, connection_count: Arc<AtomicUsize>) {
     match stream.peer_addr() {
-        Ok(addr) => println!("Handling connection from {}", addr),
+        Ok(addr) => {
+            let count = connection_count.load(Ordering::SeqCst);
+            println!("Handling connection from {} (active: {})", addr, count);
+        }
         Err(e) => eprintln!("Failed to read peer address: {}", e),
     }
 
-    // We load the count here; it will show the current active threads
+    let mut buffer = [0_u8; 1024];
+    let bytes_read = match stream.read(&mut buffer) {
+        Ok(n) if n > 0 => n,
+        Ok(_) => return,
+        Err(e) => {
+            eprintln!("Failed to read request: {}", e);
+            return;
+        }
+    };
+
+    let request = String::from_utf8_lossy(&buffer[..bytes_read]);
+    let request_line = request.lines().next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+
     let count = connection_count.load(Ordering::SeqCst);
-    let body = format!("Active connections: {}\n", count);
+    let (status_line, content_type, body) = if method != "GET" {
+        (
+            "HTTP/1.1 405 Method Not Allowed",
+            "text/plain; charset=utf-8",
+            String::from("Method Not Allowed\n"),
+        )
+    } else {
+        match path {
+            "/" => {
+                let body = format!(
+                    "{}\n<!-- Active connections at render time: {} -->\n",
+                    include_str!("../static/index.html"),
+                    count
+                );
+                ("HTTP/1.1 200 OK", "text/html; charset=utf-8", body)
+            }
+            "/style.css" => (
+                "HTTP/1.1 200 OK",
+                "text/css; charset=utf-8",
+                include_str!("../static/style.css").to_string(),
+            ),
+            "/script.js" => (
+                "HTTP/1.1 200 OK",
+                "application/javascript; charset=utf-8",
+                include_str!("../static/script.js").to_string(),
+            ),
+            _ => (
+                "HTTP/1.1 404 Not Found",
+                "text/plain; charset=utf-8",
+                String::from("Not Found\n"),
+            ),
+        }
+    };
+
     let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}",
+        "{status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     );
@@ -86,7 +137,6 @@ fn main() {
                     // even if connection handling returns early or panics.
                     let _guard = ConnectionGuard::new(Arc::clone(&connection_count), tx_clone);
                     handle_connection(stream, Arc::clone(&connection_count));
-                    drop(_guard); // Explicitly drop to return permit immediately after handling
                 });
             }
             Err(e) => eprintln!("Connection error: {}", e),
