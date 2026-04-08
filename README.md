@@ -1,4 +1,4 @@
-# rustWebServer
+# Rust Web Server
 
 A minimal HTTP server written in Rust using only the standard library.
 
