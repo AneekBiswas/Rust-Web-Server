@@ -9,10 +9,11 @@ This project demonstrates:
 - Per-connection worker threads
 - Concurrency limiting (max simultaneous requests)
 - Shared state with `Arc<AtomicUsize>`
+- A Presentation Explaining the project can be found [here](https://canva.link/20jh7lgp0qu7wor)
 
 ## What This Server Does
 
-- Binds to `127.0.0.1:8080`
+- Binds to `127.0.0.1:8000`
 - Accepts incoming TCP connections
 - Handles each accepted connection in a separate thread
 - Limits concurrent handlers to `MAX_CONNECTIONS` (currently `4`)
@@ -55,7 +56,7 @@ cargo run
 Expected startup output:
 
 ```text
-Server running on http://127.0.0.1:8080
+Server running on http://127.0.0.1:8000
 Max concurrent connections allowed: 4
 ```
 
@@ -64,7 +65,7 @@ Max concurrent connections allowed: 4
 In another terminal:
 
 ```bash
-curl http://127.0.0.1:8080/
+curl http://127.0.0.1:8000/
 ```
 
 Example routes:
@@ -79,7 +80,7 @@ GET /missing    -> 404 Not Found
 Example non-GET behavior:
 
 ```bash
-curl -X POST http://127.0.0.1:8080/
+curl -X POST http://127.0.0.1:8000/
 ```
 
 ```text
@@ -92,7 +93,7 @@ If multiple requests are made at the same time, active handler count can increas
 
 ## 1. `TcpListener` and `incoming()`
 
-`TcpListener::bind("127.0.0.1:8080")` opens a listening socket.
+`TcpListener::bind("127.0.0.1:8000")` opens a listening socket.
 
 `listener.incoming()` yields a stream of connection attempts (`Result<TcpStream, Error>`).  
 For each successful `TcpStream`, the server proceeds to concurrency control, then spawns a worker thread.

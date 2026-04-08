@@ -113,10 +113,10 @@ fn main() {
         let _ = permit_tx.send(());
     }
 
-    let listener = TcpListener::bind("127.0.0.1:8080").expect("Failed to bind to port 8080");
+    let listener = TcpListener::bind("127.0.0.1:8000").expect("Failed to bind to port 8000");
     let connection_count = Arc::new(AtomicUsize::new(0));
 
-    println!("Server running on http://127.0.0.1:8080");
+    println!("Server running on http://127.0.0.1:8000");
     println!("Max concurrent connections allowed: {}", MAX_CONNECTIONS);
 
     for stream in listener.incoming() {

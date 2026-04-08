@@ -8,5 +8,5 @@ button?.addEventListener("click", () => {
 });
 
 presentationButton?.addEventListener("click", () => {
-  window.open("https://canva.com", "_blank", "noopener,noreferrer");
+  window.open("https://canva.link/20jh7lgp0qu7wor", "_blank", "noopener,noreferrer");
 });
